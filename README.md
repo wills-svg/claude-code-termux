@@ -24,7 +24,8 @@ claude                     # then /login or `claude auth login`
 Uninstall:
 
 ```sh
-bash install.sh --uninstall
+bash install.sh --uninstall   # removes binary + launcher, keeps shared musl libs
+bash install.sh --purge       # also removes the musl loader and the relay
 ```
 
 ---

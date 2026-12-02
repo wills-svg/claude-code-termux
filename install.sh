@@ -25,16 +25,23 @@ uninstall() {
   rm -f "$LAUNCHER"
   log "removing $CLAUDE_HOME"
   rm -rf "$CLAUDE_HOME"
-  if [ -f "$PROXY_DIR/proxy.mjs" ]; then
-    log "removing $PROXY_DIR/proxy.mjs (+ log)"
+  # The relay and the musl loader are shared with other musl tools (opencode),
+  # so they survive an uninstall unless --purge is given.
+  if [ "${1:-}" = "purge" ]; then
+    log "purging relay and musl loader"
     rm -f "$PROXY_DIR/proxy.mjs" "$PROXY_DIR/proxy.log"
+    rm -rf "$MUSL_DIR"
+  else
+    log "kept: $MUSL_DIR and $PROXY_DIR/proxy.mjs (shared with opencode; use --purge)"
   fi
-  log "kept: $MUSL_DIR (shared by other musl tools, e.g. opencode)"
-  log "kept: ~/.claude (40 MB of user config/state) — delete manually if wanted"
+  log "kept: ~/.claude (user config/state) — delete manually if wanted"
   exit 0
 }
 
-[ "${1:-}" = "--uninstall" ] && uninstall
+case "${1:-}" in
+  --uninstall) uninstall "${2:-}" ;;
+  --purge)     uninstall purge ;;
+esac
 
 for c in node curl tar; do command -v "$c" >/dev/null || die "missing $c"; done
 
@@ -92,7 +99,8 @@ Done.
 
   claude                 # then /login
   claude auth login      # or sign in directly
-  bash install.sh --uninstall
+  bash install.sh --uninstall        # keeps the shared musl loader + relay
+  bash install.sh --purge            # removes those too
 
 Reminder: DISABLE_AUTOUPDATER=1 is set by the launcher on purpose.
 EOF
