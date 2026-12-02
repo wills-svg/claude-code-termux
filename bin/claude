@@ -1,0 +1,36 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Claude Code (linux-arm64-musl build) via the extracted Alpine musl loader.
+# DNS goes through opencode's relay (musl has no /etc/resolv.conf on Android).
+set -u
+M="${MUSL_DIR:-$HOME/.opencode/musl}"
+BIN="${CLAUDE_BIN:-$HOME/.claude-arm64/claude}"
+RELAY="${CLAUDE_RELAY:-$HOME/.opencode/proxy.mjs}"
+LOG="${CLAUDE_PROXY_LOG:-$HOME/.opencode/proxy.log}"
+PORT="${OPENCODE_PROXY_PORT:-8899}"
+TOKEN='opencode-musl-relay/1'
+die() { printf 'claude launcher: %s\n' "$1" >&2; exit 1; }
+health() {
+  local line found=1
+  { exec 3<>/dev/tcp/127.0.0.1/$PORT; } 2>/dev/null || return 1
+  printf 'GET /__health HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n' >&3 || { exec 3<&- 3>&-; return 1; }
+  while IFS= read -t 2 -r line <&3; do case "$line" in *"$TOKEN"*) found=0; break;; esac; done
+  exec 3<&- 3>&-; return "$found"
+}
+[ -f "$M/lib/ld-musl-aarch64.so.1" ] || die "missing musl loader in $M/lib"
+[ -x "$BIN" ] || die "missing $BIN"
+if ! health; then
+  nohup node "$RELAY" >>"$LOG" 2>&1 &
+  for i in $(seq 1 50); do health && break; sleep 0.1; done
+  health || die "relay not healthy on 127.0.0.1:$PORT (see $LOG)"
+fi
+export HTTP_PROXY="http://127.0.0.1:$PORT" HTTPS_PROXY="http://127.0.0.1:$PORT"
+export http_proxy="$HTTP_PROXY" https_proxy="$HTTPS_PROXY"
+export NO_PROXY='localhost,127.0.0.1,.localhost' no_proxy='localhost,127.0.0.1,.localhost'
+export DISABLE_AUTOUPDATER=1 USE_BUILTIN_RIPGREP=0
+# Reuse pi's Anthropic API key (read at launch, never stored elsewhere).
+if [ -z "${ANTHROPIC_API_KEY:-}" ] && [ -f "$HOME/.pi/agent/auth.json" ]; then
+  _k=$(jq -r 'if .anthropic.type=="api_key" then .anthropic.key else empty end' "$HOME/.pi/agent/auth.json" 2>/dev/null)
+  [ -n "$_k" ] && export ANTHROPIC_API_KEY="$_k"
+  unset _k
+fi
+exec "$M/lib/ld-musl-aarch64.so.1" --library-path "$M/lib:$M/usr/lib" "$BIN" "$@"
